@@ -329,7 +329,8 @@ background:#fff;
 border:1px solid var(--line);
 border-radius:20px;
 box-shadow:var(--shadow);
-padding:18px
+padding:18px;
+scroll-margin-top:90px
 }
 
 .search-grid{
@@ -383,7 +384,8 @@ font-size:13px
 }
 
 .section{
-margin-top:28px
+margin-top:28px;
+scroll-margin-top:90px
 }
 
 .section-head{
@@ -485,7 +487,8 @@ padding:12px;
 overflow:auto;
 display:flex;
 flex-direction:column;
-gap:10px
+gap:10px;
+min-height:0
 }
 
 .station{
@@ -493,7 +496,8 @@ border:1px solid #dce3ec;
 border-radius:14px;
 padding:14px;
 background:white;
-transition:.2s border,.2s transform,.2s box-shadow
+transition:.2s border,.2s transform,.2s box-shadow;
+flex-shrink:0
 }
 
 .station:hover{
@@ -768,6 +772,12 @@ font-weight:800;
 font-size:12px
 }
 
+button:focus-visible,
+a:focus-visible{
+outline:3px solid #f59e0b;
+outline-offset:3px
+}
+
 @media(max-width:1000px){
 
 .hero-inner{
@@ -859,6 +869,10 @@ flex-direction:column
 
 .distance{
 width:max-content
+}
+
+.calc-result{
+flex-wrap:wrap
 }
 
 }
@@ -956,7 +970,7 @@ LIVE
 <div class="board-row">
 
 <span>
-Directions & distance
+Directions &amp; distance
 </span>
 
 <b>
@@ -1102,7 +1116,7 @@ Nearby Fuel Stations
 </h2>
 
 <p>
-Station locations come from OpenStreetMap community data and may not include every station.
+Station locations come from OpenStreetMap community data and may not include every station. Distances are straight-line estimates, not driving distances.
 </p>
 
 </div>
@@ -1235,7 +1249,7 @@ One-tap directions
 </h3>
 
 <p>
-Open driving directions to any listed station using your device's normal mapping service.
+Open driving directions to any listed station using Google Maps.
 </p>
 
 </div>
@@ -1251,7 +1265,7 @@ Privacy-first
 </h3>
 
 <p>
-No account is required. This version does not save visitor IP addresses or build a visitor tracking log.
+No account is required. This version does not save visitor IP addresses or build its own visitor tracking log. Third-party services have their own privacy policies.
 </p>
 
 </div>
@@ -1349,7 +1363,7 @@ Estimated trip fuel cost
 </span>
 
 <strong id="tripResult">
-$0.00
+Enter details
 </strong>
 
 </div>
@@ -1426,7 +1440,7 @@ Estimated cost to fill
 </span>
 
 <strong id="fillResult">
-$0.00
+Enter details
 </strong>
 
 </div>
@@ -1475,7 +1489,7 @@ The EIA publishes official U.S. retail gasoline and diesel price series. These f
 class="big-link"
 href="https://www.eia.gov/petroleum/gasdiesel/"
 target="_blank"
-rel="noopener"
+rel="noopener noreferrer"
 >
 View Official EIA Prices
 </a>
@@ -1527,7 +1541,7 @@ Fuel types
 </h3>
 
 <p>
-Where map data includes tags, you can filter for diesel, LPG/propane, or CNG availability.
+Where map data includes tags, you can filter for diesel, LPG/propane, or CNG availability. Missing tags do not necessarily mean a station does not offer that fuel.
 </p>
 
 </div>
@@ -1577,13 +1591,7 @@ Drivers can search, map, calculate, and open directions without creating an acco
 <div class="footer-brand">
 
 <span style="color:#ff3548">
-Gas
-</span>
-
-Locate
-
-<span style="color:#4a8bff">
-.com
+Gas</span>Locate<span style="color:#4a8bff">.com
 </span>
 
 </div>
@@ -1597,7 +1605,20 @@ GasLocate.com does not currently provide verified real-time pump prices for indi
 </p>
 
 <p>
-© 2026 GasLocate.com. All rights reserved.
+Map and station data ©
+<a href="https://www.openstreetmap.org/copyright"
+target="_blank"
+rel="noopener noreferrer">
+OpenStreetMap contributors
+</a>.
+</p>
+
+<p>
+Location and search information may be transmitted to third-party mapping and geocoding services to fulfill your search. These services operate under their own privacy policies.
+</p>
+
+<p>
+© <span id="copyrightYear">2026</span> GasLocate.com. All rights reserved.
 </p>
 
 </div>
@@ -1610,16 +1631,62 @@ GasLocate.com does not currently provide verified real-time pump prices for indi
 
 "use strict";
 
+/*
+GasLocate.com
+
+Original website layout and functionality retained.
+
+Corrections include:
+- JavaScript return statement errors.
+- Driving directions links.
+- Fuel information badges.
+- ZIP code and city geocoding.
+- Station search timeout handling.
+- Multiple Overpass server endpoints.
+- Fuel-type filtering.
+- Stale search response prevention.
+- Calculator input validation.
+- Map positioning.
+- Station website URL validation.
+
+External map and station services require
+an internet connection and service availability.
+
+Live individual station pump prices require
+a separate licensed data provider.
+
+Live deployment and external API behavior
+have not been fully verified.
+*/
+
 const DEFAULT_CENTER=[
 39.8283,
 -98.5795
 ];
 
 let map=null;
+
 let stationLayer=null;
+
 let centerLayer=null;
+
 let stationData=[];
+
 let currentCenter=null;
+
+let activeSearchId=0;
+
+let activeController=null;
+
+let searchInProgress=false;
+
+let lastGeocodeRequest=0;
+
+const geocodeCache=new Map();
+
+const stationCache=new Map();
+
+const CACHE_DURATION=300000;
 
 const statusBar=
 document.getElementById(
@@ -1661,6 +1728,37 @@ value??""
 
 }
 
+function safeWebsite(value){
+
+if(!value){
+
+return "";
+
+}
+
+try{
+
+const url=new URL(value);
+
+if(
+url.protocol==="https:"||
+url.protocol==="http:"
+){
+
+return url.href;
+
+}
+
+}catch(error){
+
+return "";
+
+}
+
+return "";
+
+}
+
 function initMap(){
 
 if(
@@ -1684,7 +1782,8 @@ map=
 L.map(
 "map",
 {
-zoomControl:true
+zoomControl:true,
+scrollWheelZoom:false
 }
 ).setView(
 DEFAULT_CENTER,
@@ -1692,7 +1791,7 @@ DEFAULT_CENTER,
 );
 
 L.tileLayer(
-"https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+"https://tile.openstreetmap.org/{z}/{x}/{y}.png",
 {
 maxZoom:19,
 attribution:
@@ -1778,16 +1877,28 @@ dLng/2
 )**
 2;
 
+const boundedA=
+Math.max(
+0,
+Math.min(1,a)
+);
+
 return R*
 2*
 Math.atan2(
-Math.sqrt(a),
-Math.sqrt(1-a)
+Math.sqrt(boundedA),
+Math.sqrt(1-boundedA)
 );
 
 }
 
 function formatAddress(tags){
+
+if(tags["addr:full"]){
+
+return tags["addr:full"];
+
+}
 
 const street=
 
@@ -1818,12 +1929,89 @@ return parts.join(
 
 }
 
+function positiveTag(value){
+
+if(
+value===undefined||
+value===null
+){
+
+return false;
+
+}
+
+const normalized=
+String(value)
+.trim()
+.toLowerCase();
+
+return ![
+"",
+"no",
+"false",
+"0",
+"unknown",
+"none"
+].includes(normalized);
+
+}
+
+function hasDiesel(tags){
+
+return [
+
+"fuel:diesel",
+
+"fuel:diesel:class2",
+
+"fuel:diesel:truck",
+
+"fuel:hgv_diesel",
+
+"fuel:diesel_hgv"
+
+].some(
+function(key){
+
+return positiveTag(tags[key]);
+
+}
+);
+
+}
+
+function hasLPG(tags){
+
+return [
+
+"fuel:lpg",
+
+"fuel:propane"
+
+].some(
+function(key){
+
+return positiveTag(tags[key]);
+
+}
+);
+
+}
+
+function hasCNG(tags){
+
+return positiveTag(
+tags["fuel:cng"]
+);
+
+}
+
 function getFuelBadges(tags){
 
 const badges=[];
 
 if(
-tags["fuel:diesel"]==="yes"
+hasDiesel(tags)
 ){
 
 badges.push(
@@ -1833,7 +2021,7 @@ badges.push(
 }
 
 if(
-tags["fuel:lpg"]==="yes"
+hasLPG(tags)
 ){
 
 badges.push(
@@ -1843,11 +2031,51 @@ badges.push(
 }
 
 if(
-tags["fuel:cng"]==="yes"
+hasCNG(tags)
 ){
 
 badges.push(
 "CNG"
+);
+
+}
+
+if(
+positiveTag(tags["fuel:octane_87"])
+){
+
+badges.push(
+"Regular"
+);
+
+}
+
+if(
+positiveTag(tags["fuel:octane_89"])
+){
+
+badges.push(
+"Midgrade"
+);
+
+}
+
+if(
+positiveTag(tags["fuel:octane_93"])
+){
+
+badges.push(
+"Premium"
+);
+
+}
+
+if(
+positiveTag(tags["fuel:e85"])
+){
+
+badges.push(
+"E85"
 );
 
 }
@@ -1863,7 +2091,7 @@ badges.push(
 }
 
 if(
-tags.car_wash==="yes"
+positiveTag(tags.car_wash)
 ){
 
 badges.push(
@@ -1905,9 +2133,7 @@ if(
 filter==="diesel"
 ){
 
-return tags[
-"fuel:diesel"
-]==="yes";
+return hasDiesel(tags);
 
 }
 
@@ -1915,9 +2141,7 @@ if(
 filter==="lpg"
 ){
 
-return tags[
-"fuel:lpg"
-]==="yes";
+return hasLPG(tags);
 
 }
 
@@ -1925,9 +2149,7 @@ if(
 filter==="cng"
 ){
 
-return tags[
-"fuel:cng"
-]==="yes";
+return hasCNG(tags);
 
 }
 
@@ -1935,38 +2157,275 @@ return true;
 
 }
 
-async function geocodeSearch(query){
+function beginSearch(){
 
-const url=
+if(activeController){
 
-"https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=us&q="+
-encodeURIComponent(
-query
+activeController.abort();
+
+}
+
+activeController=
+new AbortController();
+
+activeSearchId++;
+
+searchInProgress=true;
+
+return {
+
+id:activeSearchId,
+
+signal:activeController.signal
+
+};
+
+}
+
+function isCurrentSearch(request){
+
+return (
+request.id===activeSearchId&&
+!request.signal.aborted
 );
+
+}
+
+function finishSearch(request){
+
+if(
+request.id===activeSearchId
+){
+
+searchInProgress=false;
+
+}
+
+}
+
+async function fetchJson(
+url,
+options={},
+timeout=25000,
+signal
+){
+
+const controller=
+new AbortController();
+
+const cancel=
+function(){
+
+controller.abort();
+
+};
+
+if(signal){
+
+if(signal.aborted){
+
+controller.abort();
+
+}else{
+
+signal.addEventListener(
+"abort",
+cancel,
+{once:true}
+);
+
+}
+
+}
+
+const timer=
+setTimeout(
+cancel,
+timeout
+);
+
+try{
 
 const response=
 await fetch(
 url,
 {
-headers:{
-"Accept":
-"application/json"
-}
+...options,
+signal:controller.signal
 }
 );
 
-if(
-!response.ok
-){
+if(!response.ok){
 
 throw new Error(
-"Location search failed"
+"Data service returned HTTP "+
+response.status
 );
 
 }
 
-const data=
-await response.json();
+return await response.json();
+
+}finally{
+
+clearTimeout(timer);
+
+if(signal){
+
+signal.removeEventListener(
+"abort",
+cancel
+);
+
+}
+
+}
+
+}
+
+async function geocodeSearch(
+query,
+signal
+){
+
+const cleaned=
+query.trim();
+
+const cacheKey=
+cleaned.toLowerCase();
+
+const cached=
+geocodeCache.get(cacheKey);
+
+if(cached){
+
+return cached;
+
+}
+
+const base=
+"https://nominatim.openstreetmap.org/search";
+
+const isZip=
+/^\d{5}(-\d{4})?$/.test(cleaned);
+
+const params=
+new URLSearchParams({
+
+format:"jsonv2",
+
+limit:"5",
+
+countrycodes:"us",
+
+addressdetails:"1"
+
+});
+
+if(isZip){
+
+params.set(
+"postalcode",
+cleaned.slice(0,5)
+);
+
+}else{
+
+params.set(
+"q",
+cleaned
+);
+
+}
+
+async function requestLocation(parameters){
+
+const delay=
+Math.max(
+0,
+1100-(Date.now()-lastGeocodeRequest)
+);
+
+if(delay){
+
+await new Promise(
+resolve=>setTimeout(resolve,delay)
+);
+
+}
+
+if(signal&&signal.aborted){
+
+throw new Error(
+"Search canceled."
+);
+
+}
+
+lastGeocodeRequest=
+Date.now();
+
+return fetchJson(
+
+base+"?"+parameters.toString(),
+
+{
+headers:{
+"Accept":"application/json"
+}
+},
+
+15000,
+
+signal
+
+);
+
+}
+
+let data;
+
+try{
+
+data=
+await requestLocation(params);
+
+}catch(error){
+
+if(signal&&signal.aborted){
+
+throw error;
+
+}
+
+throw new Error(
+"The location lookup service is temporarily unavailable. Please try again."
+);
+
+}
+
+if(
+(!Array.isArray(data)||!data.length)&&
+isZip
+){
+
+const fallback=
+new URLSearchParams({
+
+format:"jsonv2",
+
+limit:"5",
+
+countrycodes:"us",
+
+q:cleaned.slice(0,5)+", United States"
+
+});
+
+data=
+await requestLocation(fallback);
+
+}
 
 if(
 !Array.isArray(data)||
@@ -1974,35 +2433,56 @@ if(
 ){
 
 throw new Error(
-"Location not found"
+"Location not found. Try a five-digit ZIP code or city and state."
 );
 
 }
 
-return{
+const lat=
+Number(data[0].lat);
 
-lat:
-Number(
-data[0].lat
-),
+const lng=
+Number(data[0].lon);
 
-lng:
-Number(
-data[0].lon
-),
+if(
+!Number.isFinite(lat)||
+!Number.isFinite(lng)||
+Math.abs(lat)>90||
+Math.abs(lng)>180
+){
+
+throw new Error(
+"Invalid coordinates returned by the location service."
+);
+
+}
+
+const place={
+
+lat:lat,
+
+lng:lng,
 
 label:
 data[0].display_name||
-query
+cleaned
 
 };
+
+geocodeCache.set(
+cacheKey,
+place
+);
+
+return place;
 
 }
 
 async function fetchStations(
 lat,
 lng,
-radiusMiles
+radiusMiles,
+signal
 ){
 
 const radiusMeters=
@@ -2010,6 +2490,25 @@ Math.round(
 radiusMiles*
 1609.344
 );
+
+const cacheKey=
+lat.toFixed(5)+
+"|"+
+lng.toFixed(5)+
+"|"+
+radiusMiles;
+
+const cached=
+stationCache.get(cacheKey);
+
+if(
+cached&&
+Date.now()-cached.time<CACHE_DURATION
+){
+
+return cached.data;
+
+}
 
 const query=`
 
@@ -2033,7 +2532,9 @@ const endpoints=[
 
 "https://overpass-api.de/api/interpreter",
 
-"https://overpass.kumi.systems/api/interpreter"
+"https://overpass.kumi.systems/api/interpreter",
+
+"https://overpass.private.coffee/api/interpreter"
 
 ];
 
@@ -2044,12 +2545,23 @@ const endpoint
 of endpoints
 ){
 
+if(signal&&signal.aborted){
+
+throw new Error(
+"Search canceled."
+);
+
+}
+
 try{
 
-const response=
-await fetch(
+const data=
+await fetchJson(
+
 endpoint,
+
 {
+
 method:
 "POST",
 
@@ -2063,34 +2575,68 @@ body:
 encodeURIComponent(
 query
 )
-}
+
+},
+
+35000,
+
+signal
+
 );
 
 if(
-!response.ok
+!data||
+!Array.isArray(data.elements)
 ){
 
 throw new Error(
-"Fuel station server unavailable"
+"Invalid response from station data service."
 );
 
 }
 
-return await response.json();
+if(data.remark){
+
+throw new Error(
+"Station data service returned an incomplete result."
+);
 
 }
+
+stationCache.set(
+cacheKey,
+{
+time:Date.now(),
+data:data
+}
+);
+
+return data;
+
+}
+
 catch(error){
 
 lastError=
 error;
 
+if(signal&&signal.aborted){
+
+throw error;
+
+}
+
 }
 
 }
 
-throw lastError||
-new Error(
-"Fuel station search failed"
+console.error(
+"GasLocate station service:",
+lastError
+);
+
+throw new Error(
+"The live station search services are temporarily unavailable. Try again shortly or select a smaller search radius."
 );
 
 }
@@ -2098,7 +2644,8 @@ new Error(
 function normalizeStations(
 raw,
 lat,
-lng
+lng,
+radiusMiles
 ){
 
 const seen=
@@ -2138,8 +2685,10 @@ item.lon
 item.center?.lon;
 
 if(
-typeof sLat!=="number"||
-typeof sLng!=="number"
+!Number.isFinite(sLat)||
+!Number.isFinite(sLng)||
+Math.abs(sLat)>90||
+Math.abs(sLng)>180
 ){
 
 return;
@@ -2150,22 +2699,26 @@ const tags=
 item.tags||
 {};
 
-if(
-!passesFuelFilter(
-tags
-)
-){
-
-return;
-
-}
-
 const name=
 
 tags.name||
 tags.brand||
 tags.operator||
 "Fuel Station";
+
+const distance=
+milesBetween(
+lat,
+lng,
+sLat,
+sLng
+);
+
+if(distance>radiusMiles){
+
+return;
+
+}
 
 const key=
 
@@ -2196,7 +2749,7 @@ key
 items.push({
 
 id:
-item.id,
+item.type+"-"+item.id,
 
 name:
 name,
@@ -2223,9 +2776,11 @@ tags["contact:phone"]||
 "",
 
 website:
+safeWebsite(
 tags.website||
 tags["contact:website"]||
-"",
+""
+),
 
 hours:
 tags.opening_hours||
@@ -2240,12 +2795,7 @@ tags
 ),
 
 distance:
-milesBetween(
-lat,
-lng,
-sLat,
-sLng
-)
+distance
 
 });
 
@@ -2303,73 +2853,37 @@ function mapDirectionsUrl(
 station
 ){
 
-return
-
+return (
 "https://www.google.com/maps/dir/?api=1&destination="
 +
-station.lat
-+
-","
-+
-station.lng;
-
-}
-
-function renderStations(){
-
-if(
-!map||
-!stationLayer||
-!centerLayer
-){
-
-return;
-
-}
-
-stationLayer.clearLayers();
-
-centerLayer.clearLayers();
-
-if(
-currentCenter
-){
-
-L.marker(
-
-[
-currentCenter.lat,
-currentCenter.lng
-],
-
-{
-icon:
-createCenterIcon(),
-
-title:
-"Search Center"
-}
-
+encodeURIComponent(
+station.lat+
+","+
+station.lng
 )
-
-.addTo(
-centerLayer
-)
-
-.bindPopup(
-"<strong>Search center</strong>"
++
+"&travelmode=driving"
 );
 
 }
+
+function getFilteredStations(){
 
 const sort=
 document.getElementById(
 "sortSelect"
 ).value;
 
-const sorted=[
-...stationData
-];
+const sorted=
+stationData.filter(
+function(station){
+
+return passesFuelFilter(
+station.tags
+);
+
+}
+);
 
 if(
 sort==="name"
@@ -2399,6 +2913,55 @@ b.distance;
 
 }
 
+return sorted;
+
+}
+
+function renderStations(){
+
+if(
+!map||
+!stationLayer||
+!centerLayer||
+!currentCenter
+){
+
+return;
+
+}
+
+stationLayer.clearLayers();
+
+centerLayer.clearLayers();
+
+L.marker(
+
+[
+currentCenter.lat,
+currentCenter.lng
+],
+
+{
+icon:
+createCenterIcon(),
+
+title:
+"Search Center"
+}
+
+)
+
+.addTo(
+centerLayer
+)
+
+.bindPopup(
+"<strong>Search center</strong>"
+);
+
+const sorted=
+getFilteredStations();
+
 stationCount.textContent=
 
 sorted.length+
@@ -2410,7 +2973,15 @@ if(
 
 resultsList.innerHTML=
 
-'<div class="empty">No matching fuel stations were found in this search area. Try increasing the radius or changing the fuel filter.</div>';
+'<div class="empty">No matching fuel stations were found in this search area. Try increasing the radius or changing the fuel filter. Fuel-type tags may be incomplete.</div>';
+
+map.setView(
+[
+currentCenter.lat,
+currentCenter.lng
+],
+12
+);
 
 return;
 
@@ -2499,11 +3070,13 @@ station.hours
 +
 '<a class="popup-link" href="'
 +
+escapeHtml(
 mapDirectionsUrl(
 station
 )
+)
 +
-'" target="_blank" rel="noopener">Directions</a>';
+'" target="_blank" rel="noopener noreferrer">Directions</a>';
 
 const marker=
 
@@ -2557,15 +3130,15 @@ const metaHtml=
 badges.map(
 function(badge){
 
-return
-
+return (
 "<span>"
 +
 escapeHtml(
 badge
 )
 +
-"</span>";
+"</span>"
+);
 
 }
 ).join("");
@@ -2582,7 +3155,7 @@ escapeHtml(
 station.website
 )
 +
-'" target="_blank" rel="noopener">Website</a>'
+'" target="_blank" rel="noopener noreferrer">Website</a>'
 
 :
 
@@ -2659,11 +3232,13 @@ metaHtml
 
 '<a class="primary" href="'
 +
+escapeHtml(
 mapDirectionsUrl(
 station
 )
+)
 +
-'" target="_blank" rel="noopener">Directions</a>'
+'" target="_blank" rel="noopener noreferrer">Directions</a>'
 
 +
 
@@ -2749,16 +3324,31 @@ maxZoom:
 async function runStationSearch(
 lat,
 lng,
-label
+label,
+existingRequest
 ){
+
+const request=
+existingRequest||
+beginSearch();
+
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
 
 if(
 !map
 ){
 
 setStatus(
-"Map is not available."
+"Map is not available. Please refresh the page."
 );
+
+finishSearch(request);
 
 return;
 
@@ -2790,6 +3380,29 @@ label:
 label
 
 };
+
+stationData=[];
+
+stationLayer.clearLayers();
+
+centerLayer.clearLayers();
+
+map.setView(
+[lat,lng],
+12
+);
+
+L.marker(
+[lat,lng],
+{
+icon:createCenterIcon(),
+title:"Search center"
+}
+)
+.addTo(centerLayer)
+.bindPopup(
+"<strong>Search center</strong>"
+);
 
 resultsTitle.textContent=
 
@@ -2824,28 +3437,41 @@ const raw=
 await fetchStations(
 lat,
 lng,
-radius
+radius,
+request.signal
 );
+
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
 
 stationData=
 normalizeStations(
 raw,
 lat,
-lng
+lng,
+radius
 );
 
 renderStations();
+
+const matching=
+getFilteredStations().length;
 
 setStatus(
 
 "Search complete. "
 +
-stationData.length
+matching
 +
 " matching fuel station"
 +
 (
-stationData.length===1
+matching===1
 ?
 ""
 :
@@ -2856,25 +3482,47 @@ stationData.length===1
 +
 radius
 +
-" miles."
+" miles. Distances are straight-line estimates."
 
 );
 
 }
+
 catch(error){
 
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
+
 console.error(
+"GasLocate station search:",
 error
 );
 
-stationData=
-[];
+stationData=[];
 
-renderStations();
+stationLayer.clearLayers();
+
+stationCount.textContent=
+"Unavailable";
+
+resultsList.innerHTML=
+'<div class="empty">Station data could not be retrieved. Please try again shortly.</div>';
 
 setStatus(
-"The live station search service is temporarily unavailable. Please try again in a moment."
+error.message||
+"The live station search service is temporarily unavailable."
 );
+
+}
+
+finally{
+
+finishSearch(request);
 
 }
 
@@ -2904,6 +3552,9 @@ return;
 
 }
 
+const request=
+beginSearch();
+
 setStatus(
 
 "Locating "
@@ -2918,25 +3569,52 @@ try{
 
 const place=
 await geocodeSearch(
-value
+value,
+request.signal
 );
+
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
 
 await runStationSearch(
 place.lat,
 place.lng,
-value
+value,
+request
 );
 
 }
+
 catch(error){
 
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
+
 console.error(
+"GasLocate location search:",
 error
 );
 
 setStatus(
-"That location could not be found. Try a 5-digit ZIP code or a city and state."
+error.message||
+"That location could not be found. Try a five-digit ZIP code or city and state."
 );
+
+}
+
+finally{
+
+finishSearch(request);
 
 }
 
@@ -2956,6 +3634,9 @@ return;
 
 }
 
+const request=
+beginSearch();
+
 setStatus(
 "Requesting your location…"
 );
@@ -2964,23 +3645,57 @@ navigator.geolocation.getCurrentPosition(
 
 function(position){
 
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
+
 runStationSearch(
 
 position.coords.latitude,
 
 position.coords.longitude,
 
-"your location"
+"your location",
+
+request
 
 );
 
 },
 
-function(){
+function(error){
+
+if(
+!isCurrentSearch(request)
+){
+
+return;
+
+}
+
+const messages={
+
+1:
+"Location permission was denied. Allow location access in your browser, or search by ZIP code or city.",
+
+2:
+"Your device could not determine its location. Try again or search by ZIP code.",
+
+3:
+"Location request timed out. Try again or search by ZIP code."
+
+};
 
 setStatus(
-"Location permission was not available. You can still search by ZIP code or city."
+messages[error.code]||
+"Location is unavailable. You can still search by ZIP code or city."
 );
+
+finishSearch(request);
 
 },
 
@@ -3002,52 +3717,63 @@ maximumAge:
 function updateTripCalculator(){
 
 const miles=
-Number(
+parseFloat(
 document.getElementById(
 "tripMiles"
 ).value
 );
 
 const mpg=
-Number(
+parseFloat(
 document.getElementById(
 "tripMpg"
 ).value
 );
 
 const price=
-Number(
+parseFloat(
 document.getElementById(
 "tripPrice"
 ).value
 );
 
+const resultEl=
+document.getElementById(
+"tripResult"
+);
+
+if(
+!Number.isFinite(miles)||
+!Number.isFinite(mpg)||
+!Number.isFinite(price)||
+miles<0||
+mpg<=0||
+price<0
+){
+
+resultEl.textContent=
+"Enter details";
+
+return;
+
+}
+
 const result=
-
-miles>0&&
-mpg>0&&
-price>=0
-
-?
 
 (
 miles/
 mpg
 )*
-price
+price;
 
-:
+resultEl.textContent=
 
-0;
-
-document.getElementById(
-"tripResult"
-).textContent=
-
-"$"
-+
-result.toFixed(
-2
+result.toLocaleString(
+"en-US",
+{
+style:"currency",
+currency:"USD"
+}
 );
 
 }
@@ -3055,78 +3781,70 @@ result.toFixed(
 function updateFillCalculator(){
 
 const size=
-Number(
+parseFloat(
 document.getElementById(
 "tankSize"
 ).value
 );
 
 const percent=
-
-Math.min(
-
-100,
-
-Math.max(
-
-0,
-
-Number(
+parseFloat(
 document.getElementById(
 "tankPercent"
 ).value
-)
-
-)
-
 );
 
 const price=
-Number(
+parseFloat(
 document.getElementById(
 "fillPrice"
 ).value
 );
 
+const resultEl=
+document.getElementById(
+"fillResult"
+);
+
+if(
+!Number.isFinite(size)||
+!Number.isFinite(percent)||
+!Number.isFinite(price)||
+size<=0||
+percent<0||
+percent>100||
+price<0
+){
+
+resultEl.textContent=
+"Enter details";
+
+return;
+
+}
+
 const gallonsNeeded=
-
-size>0
-
-?
 
 size*
 (
 1-
 percent/
 100
-)
-
-:
-
-0;
+);
 
 const result=
 
-gallonsNeeded>0&&
-price>=0
-
-?
-
 gallonsNeeded*
-price
+price;
 
-:
+resultEl.textContent=
 
-0;
-
-document.getElementById(
-"fillResult"
-).textContent=
-
-"$"
-+
-result.toFixed(
-2
+result.toLocaleString(
+"en-US",
+{
+style:"currency",
+currency:"USD"
+}
 );
 
 }
@@ -3134,22 +3852,24 @@ result.toFixed(
 function reapplyFilters(){
 
 if(
-!currentCenter
+!currentCenter||
+searchInProgress
 ){
 
 return;
 
 }
 
-runStationSearch(
+renderStations();
 
-currentCenter.lat,
+const count=
+getFilteredStations().length;
 
-currentCenter.lng,
-
-currentCenter.label||
-"selected area"
-
+setStatus(
+count+
+" matching fuel station"+
+(count===1?"":"s")+
+" found. Fuel-type information may be incomplete."
 );
 
 }
@@ -3159,6 +3879,11 @@ document.addEventListener(
 function(){
 
 initMap();
+
+document.getElementById(
+"copyrightYear"
+).textContent=
+new Date().getFullYear();
 
 document.getElementById(
 "searchBtn"
@@ -3193,10 +3918,7 @@ block:
 
 });
 
-setTimeout(
-useMyLocation,
-350
-);
+useMyLocation();
 
 }
 );
@@ -3212,6 +3934,8 @@ if(
 event.key==="Enter"
 ){
 
+event.preventDefault();
+
 searchTypedLocation();
 
 }
@@ -3224,7 +3948,18 @@ document.getElementById(
 )
 .addEventListener(
 "change",
-renderStations
+function(){
+
+if(
+currentCenter&&
+!searchInProgress
+){
+
+renderStations();
+
+}
+
+}
 );
 
 document.getElementById(
@@ -3299,6 +4034,10 @@ updateFillCalculator
 
 }
 );
+
+updateTripCalculator();
+
+updateFillCalculator();
 
 }
 );
